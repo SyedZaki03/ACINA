@@ -1,16 +1,47 @@
-# React + Vite
+# ACINA Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The ACINA frontend is a React application built with Vite. It provides the browser-based interface for the AI Contract Intelligence and Negotiation Assistant.
 
-Currently, two official plugins are available:
+## Technology
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+- React 19
+- Vite 7
+- React Router
+- Tailwind CSS
+- Axios
+- Framer Motion
+- Lucide React and React Icons
 
-## React Compiler
+## Requirements
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- Node.js
+- npm
 
-## Expanding the ESLint configuration
+## Getting started
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+From the repository root:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Vite prints the local development URL after the server starts.
+
+## Available scripts
+
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Start the Vite development server |
+| `npm run build` | Create a production build |
+| `npm run preview` | Preview the production build locally |
+| `npm run lint` | Run ESLint |
+
+## Backend
+
+The frontend is intended to work with the ACINA Node.js/Express backend in the `Backend/` directory. Start and configure the backend separately; its setup instructions and required environment variables are documented in the [main project README](../README.md).
+
+## Project
+
+[View ACINA on GitHub](https://github.com/SyedZaki03/ACINA)
