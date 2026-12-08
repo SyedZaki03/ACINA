@@ -96,12 +96,23 @@ export const chatWithGroq = async (userMessage, conversationHistory = [], temper
       }
     };
   } catch (error) {
-    // Log exception details
-    console.error("Error in chatWithGroq:", error);
-    // Return failure response status
+    // Capture only non-secret provider metadata instead of logging request headers or contract text.
+    const providerStatus = error.status || error.statusCode || error.response?.status;
+    console.error("Groq request failed:", {
+      status: providerStatus || "unknown",
+      type: error.type || error.name || "Error"
+    });
+
+    // Give users a direct remediation when Groq rejects the configured credential.
+    const errorMessage = Number(providerStatus) === 401
+      ? "Groq rejected GROQ_API_KEY (401 Unauthorized). Replace the key in Backend/.env with an active Groq API key, then restart the backend."
+      : error.message || String(error);
+
+    // Return a safe failure object for routes to convert into an upstream-service response.
     return {
       success: false,
-      error: error.message || String(error),
+      error: errorMessage,
+      status: providerStatus || null,
       response: null,
       model: MODEL_ID
     };

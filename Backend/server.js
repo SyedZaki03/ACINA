@@ -403,7 +403,10 @@ Please be specific and professional in your analysis, referencing actual content
     const llmResult = await chatWithGroq(llmPrompt);
     // Block flow if LLM query fails
     if (!llmResult.success) {
-      throw new Error(`LLM explanation failed: ${llmResult.error || 'Unknown error'}`);
+      // Preserve upstream failure context so provider auth errors are not mislabeled as bad PDF input.
+      const llmError = new Error(`LLM explanation failed: ${llmResult.error || 'Unknown error'}`);
+      llmError.statusCode = llmResult.status ? 502 : 500;
+      throw llmError;
     }
 
     // Clean markdown characters from LLM text output for uniform display format
@@ -439,7 +442,7 @@ Please be specific and professional in your analysis, referencing actual content
   } catch (error) {
     // Log exception stack and return failure response
     console.error("Analysis with explanation error:", error);
-    return res.status(400).json({ detail: `Contract analysis with explanation failed: ${error.message}` });
+    return res.status(error.statusCode || 400).json({ detail: `Contract analysis with explanation failed: ${error.message}` });
   }
 });
 
@@ -612,7 +615,10 @@ Please be specific and professional in your analysis, referencing actual content
     // Query Groq LLM API
     const llmResult = await chatWithGroq(llmPrompt);
     if (!llmResult.success) {
-      throw new Error(`LLM explanation failed: ${llmResult.error || 'Unknown error'}`);
+      // Return provider authentication failures as upstream errors and retain the actionable message.
+      const llmError = new Error(`LLM explanation failed: ${llmResult.error || 'Unknown error'}`);
+      llmError.statusCode = llmResult.status ? 502 : 500;
+      throw llmError;
     }
 
     // Clean explanation formatting text
@@ -635,15 +641,17 @@ Please be specific and professional in your analysis, referencing actual content
   } catch (error) {
     // Log exception and return server failure details
     console.error("Generate explanation error:", error);
-    return res.status(500).json({ detail: `Failed to generate explanation: ${error.message}` });
+    return res.status(error.statusCode || 500).json({ detail: `Failed to generate explanation: ${error.message}` });
   }
 });
 
 // Get route to calculate and return aggregate contract analysis metrics for stats panel
 app.get('/contracts/stats/summary', requireAuth, async (req, res) => {
   try {
-    // Fetch all analysis records matching the logged-in user ID
-    const analyses = await ContractAnalysis.find({ user_id: req.user.id });
+    // Fetch all analysis records matching the logged-in user ID, projecting only the fields required for stats computation to minimize database and network payload size
+    const analyses = await ContractAnalysis.find({ user_id: req.user.id })
+      // Select only predicted_class, confidence, and analysis_date fields
+      .select('predicted_class confidence analysis_date');
 
     // Handle empty state responses
     if (!analyses || analyses.length === 0) {

@@ -13,6 +13,8 @@ import { useTheme } from "../../context/ThemeContext";
 // Import markdown renderer helper
 import MarkdownRenderer from "../../components/MarkdownRenderer";
 
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+
 // Export default Negotiation page functional component
 export default function Negotiation() {
   // Instantiate navigation hook
@@ -46,15 +48,18 @@ export default function Negotiation() {
 
   // Side-effect mapping to fetch contract options when the component mounts
   useEffect(() => {
-    fetchHistory();
+    const token = localStorage.getItem("access_token");
+    if (!token) {
+      navigate("/login");
+      return;
+    }
+    fetchHistory(token);
   }, []); // Run once on initial render
 
   // Helper method to fetch analyzed contracts from the database
-  const fetchHistory = async () => {
-    const token = localStorage.getItem("access_token");
-    if (!token) return;
+  const fetchHistory = async (token) => {
     try {
-      const res = await fetch("http://localhost:8000/contracts/history", {
+      const res = await fetch(`${API_URL}/contracts/history`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       // Clear token and redirect to login page if unauthorized (expired token)
@@ -86,11 +91,21 @@ export default function Negotiation() {
         }
       ]);
       return;
+    }if (!analysisId) {
+      setSelectedContract(null);
+      setMessages([
+        {
+          role: "assistant",
+          content:
+            "Hello! 👋 I’m ACINA, your AI Contract Assistant. You can select a contract from your vault using the dropdown on the left, and ask me to review, redline, or clarify any clauses."
+        }
+      ]);
+      return;
     }
     setFetchingContract(true);
     const token = localStorage.getItem("access_token");
     try {
-      const res = await fetch(`http://localhost:8000/contracts/${analysisId}`, {
+      const res = await fetch(`${API_URL}/contracts/${analysisId}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       // Clear token and redirect to login page if unauthorized (expired token)
@@ -128,12 +143,14 @@ export default function Negotiation() {
 
   // Handler for dispatching chat inquiries to LLM endpoint
   const handleSend = async (e) => {
-    e.preventDefault();
+    if (e && e.preventDefault) e.preventDefault();
     // Block action if message is empty or request is pending
     if (!input.trim() || loading) return;
 
     setLoading(true);
     const userMessage = input.trim();
+    // Reset textbox input immediately to clear the UI field
+    setInput("");
     // Add user message to dialogue
     setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
     // Add typing indicator placeholder bubble
@@ -145,8 +162,8 @@ export default function Negotiation() {
         throw new Error("No authentication token found. Please log in.");
       }
 
-      // Perform POST query to backend chat API passing the clean user query and analysis_id
-      const response = await fetch("http://localhost:8000/chat", {
+      // Perform POST query to backend chat API passing the clean user query, history, and analysis_id
+      const response = await fetch(`${API_URL}/chat`, {
         method: "POST",
         headers: { 
           "Authorization": `Bearer ${token}`,
@@ -154,6 +171,12 @@ export default function Negotiation() {
         },
         body: JSON.stringify({
           message: userMessage,
+          conversation_history: messages
+            .filter((m) => m.content !== "ACINA is analyzing...")
+            .map((m) => ({
+              role: m.role,
+              content: m.content
+            })),
           analysis_id: selectedContract ? selectedContract.id : null,
           temperature: 0.7,
           max_tokens: 1024
@@ -203,10 +226,16 @@ export default function Negotiation() {
       });
     }
 
-    // Reset textbox input
-    setInput("");
     // Turn off loading status
     setLoading(false);
+  };
+
+  // Keyboard shortcut to send message on Enter (without Shift)
+  const handleKeyDown = (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleSend(e);
+    }
   };
 
   return (
@@ -308,6 +337,9 @@ export default function Negotiation() {
           <section className="w-[420px] flex flex-col bg-white dark:bg-slate-950/40 border-l border-slate-200 dark:border-slate-800">
             {/* Scrollable messages history viewport */}
             <div className="flex-1 overflow-y-auto p-6 space-y-6">
+              <div className="text-center text-[10px] text-slate-400 dark:text-slate-500 font-black uppercase tracking-widest pb-3 border-b border-slate-100 dark:border-slate-850/40 mb-2">
+                Copyright © 2024 ACINA. All rights reserved.
+              </div>
               <AnimatePresence>
                 {messages.map((msg, i) => (
                   // Slide-in bubble animation wrapper
@@ -345,6 +377,7 @@ export default function Negotiation() {
                   rows="2"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={handleKeyDown}
                   // Dynamic placeholder string based on contract context
                   placeholder={selectedContract ? "Ask questions about this contract..." : "Ask ACINA to review or redline terms..."}
                   disabled={loading}

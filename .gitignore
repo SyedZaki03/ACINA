@@ -1,0 +1,16 @@
+# Keep machine-installed JavaScript dependencies and Python environments out of Git.
+/frontend/node_modules/
+/Backend/node_modules/
+/Backend/venv/
+/Backend/__pycache__/
+
+# Keep local API credentials and interpreter cache files out of commits.
+**/.env
+*.pyc
+
+# Keep large downloaded model weights local; the repository tracks model configuration separately.
+/Backend/bert_model/*.safetensors
+
+# Keep generated frontend bundles and local Windows PowerShell caches out of future commits.
+/frontend/dist/
+/Microsoft/

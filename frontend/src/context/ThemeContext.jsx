@@ -6,8 +6,8 @@ const ThemeContext = createContext();
 
 // Create and export a ThemeProvider wrapper component
 export const ThemeProvider = ({ children }) => {
-  // Initialize state variable 'theme' using local storage settings, defaulting to 'dark' mode
-  const [theme, setTheme] = useState(localStorage.getItem('theme') || 'dark');
+  // Start first-time visitors in the calmer light palette and retain their newer saved preference.
+  const [theme, setTheme] = useState(localStorage.getItem('acina_theme_v2') || 'light');
 
   // Trigger side-effect class additions/removals on the html document element when the theme changes
   useEffect(() => {
@@ -19,8 +19,8 @@ export const ThemeProvider = ({ children }) => {
     } else {
       root.classList.remove('dark');
     }
-    // Sync the current theme setting value to the browser local storage
-    localStorage.setItem('theme', theme);
+    // Save the refreshed theme preference separately from the previous dark-default setting.
+    localStorage.setItem('acina_theme_v2', theme);
   }, [theme]); // Re-run effect when state variable 'theme' updates
 
   // Toggles between 'dark' and 'light' mode strings
@@ -36,5 +36,7 @@ export const ThemeProvider = ({ children }) => {
   );
 };
 
-// Custom hook helper to directly import and consume ThemeContext in components
+// Custom hook helper to directly import and consume ThemeContext in components.
+// The colocated hook is intentionally exported with the provider in this small shared module.
+// eslint-disable-next-line react-refresh/only-export-components
 export const useTheme = () => useContext(ThemeContext);

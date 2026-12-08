@@ -26,6 +26,8 @@ import { fetchExplanation } from "../../services/contractService";
 // Import custom theme state hook helper
 import { useTheme } from "../../context/ThemeContext";
 
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+
 // Export default RiskAnalysis functional page component
 export default function RiskAnalysis() {
   // Navigation hook instantiation
@@ -91,7 +93,7 @@ export default function RiskAnalysis() {
       formData.append("file", file);
 
       // Perform POST query to backend analyze API endpoint
-      const response = await fetch("http://localhost:8000/contracts/analyze", {
+      const response = await fetch(`${API_URL}/contracts/analyze`, {
         method: "POST",
         headers: {
           "Authorization": `Bearer ${token}`

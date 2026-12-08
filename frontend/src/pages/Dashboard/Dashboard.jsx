@@ -1,555 +1,435 @@
-// Import React and hooks for managing dashboard data states and effects
-import React, { useState, useEffect } from "react";
-// Import motion and presence wrappers from framer-motion library
-import { motion, AnimatePresence } from "framer-motion";
-// Import useNavigate to navigate between dashboard pages programmatically
+// Import React hooks for dashboard data loading, refresh state, and derived display values.
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+// Import router navigation for protected-page redirects and existing dashboard destinations.
 import { useNavigate } from "react-router-dom";
-// Import jwtDecode to read identity variables from auth tokens
+// Import JWT decoding to preserve the current authenticated user's personalized greeting.
 import { jwtDecode } from "jwt-decode";
-// Import required vector icons from lucide-react library
-import { 
-  Upload, 
-  FilePlus, 
-  Bot, 
-  AlertTriangle, 
-  CheckCircle, 
-  Clock, 
-  TrendingUp, 
-  ShieldAlert, 
-  FileSearch, 
-  ArrowUpRight, 
-  Zap,
+// Import the icons used for metrics, navigation actions, service status, and activity.
+import {
   Activity,
+  AlertCircle,
+  ArrowUpRight,
+  BarChart3,
+  Bot,
+  CheckCircle2,
   ChevronRight,
-  Database,
+  Clock3,
+  FilePlus2,
+  FileSearch,
   RefreshCw,
-  Sparkles
+  ShieldCheck,
+  Upload,
 } from "lucide-react";
-// Import left-aligned dashboard sidebar navigation panel
+// Import the existing sidebar so redesign work preserves established app navigation.
 import Sidebar from "../../components/Sidebar";
-// Import custom theme state hook helper
+// Import the current theme so the page remains consistent with the user's theme setting.
 import { useTheme } from "../../context/ThemeContext";
 
-/**
- * Helper function to format ISO strings as human readable time differences
- * @param {string} dateString - The ISO date string
- * @returns {string} Human readable elapsed time
- */
-const formatTimeAgo = (dateString) => {
-  if (!dateString) return "";
-  const date = new Date(dateString);
-  const now = new Date();
-  const seconds = Math.floor((now - date) / 1000);
+// Keep dashboard requests on the existing configurable Express API address.
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
-  if (seconds < 5) return "just now";
-  if (seconds < 60) return `${seconds}s ago`;
-  
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+// Format genuine database timestamps for compact activity labels and full-date tooltips.
+const formatTimestamp = (value) => {
+  // Return an explicit unavailable label when a record has no timestamp.
+  if (!value) return { relative: "Time unavailable", absolute: "Timestamp unavailable" };
+
+  // Validate incoming values before calculating elapsed time or formatting a date.
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return { relative: "Time unavailable", absolute: "Timestamp unavailable" };
+  }
+
+  // Produce a readable relative time from the real stored analysis timestamp.
+  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+  let relative = "Just now";
+  if (elapsedSeconds >= 60 && elapsedSeconds < 3600) relative = `${Math.floor(elapsedSeconds / 60)}m ago`;
+  if (elapsedSeconds >= 3600 && elapsedSeconds < 86400) relative = `${Math.floor(elapsedSeconds / 3600)}h ago`;
+  if (elapsedSeconds >= 86400) relative = `${Math.floor(elapsedSeconds / 86400)}d ago`;
+
+  // Keep the exact local date and time available to users through a tooltip.
+  return { relative, absolute: date.toLocaleString() };
 };
 
-// Reusable Stat Card sub-component for rendering KPI metrics
-const StatCard = ({ title, value, change, icon: Icon, color, showBar = false, barPercent = 0, loading = false }) => (
-  // Animated container using motion.div
-  <motion.div 
-    whileHover={{ y: -6, scale: 1.01 }}
-    transition={{ duration: 0.2 }}
-    className="relative overflow-hidden bg-white dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800/80 p-6 rounded-[2rem] backdrop-blur-xl shadow-md dark:shadow-[0_8px_32px_rgba(0,0,0,0.37)] hover:border-slate-300 dark:hover:border-slate-700/60 transition-colors"
-  >
-    {/* Backdrop visual gradient mask */}
-    <div className="absolute inset-0 bg-gradient-to-br from-slate-500/[0.01] dark:from-white/[0.02] to-transparent pointer-events-none" />
-    
-    {/* Check loading status */}
-    {loading ? (
-      // Loading pulse placeholder
-      <div className="animate-pulse space-y-4">
-        <div className="flex justify-between items-center">
-          <div className="w-10 h-10 bg-slate-200 dark:bg-slate-800 rounded-xl" />
-          <div className="w-12 h-6 bg-slate-200 dark:bg-slate-800 rounded-lg" />
+// Render a reusable metric tile without unsupported change percentages or simulated values.
+// Tell the JSX-aware intent to the base lint rule, which does not count component tags as variable reads.
+// eslint-disable-next-line no-unused-vars
+function MetricCard({ label, value, detail, icon: Icon, accent, loading }) {
+  // Use a shared visual structure for all real dashboard summary values.
+  return (
+    <article
+      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-cyan-300 dark:border-slate-800 dark:bg-slate-950/70 dark:hover:border-cyan-900"
+    >
+      {/* Pair each label with a colored icon while the value is loading or ready. */}
+      <div className="mb-5 flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{label}</p>
+          <p className="mt-2 text-3xl font-semibold tracking-tight text-slate-950 dark:text-white">
+            {loading ? <span className="inline-block h-8 w-20 animate-pulse rounded bg-slate-200 dark:bg-slate-800" /> : value}
+          </p>
         </div>
-        <div className="w-20 h-4 bg-slate-200 dark:bg-slate-800 rounded" />
-        <div className="w-16 h-8 bg-slate-200 dark:bg-slate-800 rounded" />
+        <span className={`rounded-xl p-3 ${accent}`}>
+          <Icon size={20} aria-hidden="true" />
+        </span>
       </div>
-    ) : (
-      // Render statistic properties
-      <>
-        {/* Header row containing icon and monthly percentage difference indicators */}
-        <div className="flex justify-between items-start mb-4 relative z-10">
-          <div className={`p-3 rounded-xl ${color} bg-opacity-10 border border-current/10 text-opacity-100`}>
-            <Icon size={22} className={color.replace('bg-', 'text-')} />
-          </div>
-          <span className="flex items-center text-[10px] font-black tracking-wider text-green-600 dark:text-green-400 bg-green-500/10 dark:bg-green-500/10 border border-green-500/20 px-2.5 py-1 rounded-full uppercase">
-            <TrendingUp size={10} className="mr-1" /> {change}
-          </span>
-        </div>
-        
-        {/* Metric Label */}
-        <h3 className="text-slate-400 dark:text-gray-500 text-[10px] font-black uppercase tracking-widest relative z-10">{title}</h3>
-        {/* Metric Value */}
-        <p className="text-3xl font-black mt-1 tracking-tight text-slate-900 dark:text-white relative z-10">{value}</p>
+      {/* Explain the source or scope of the metric instead of implying a trend. */}
+      <p className="text-xs text-slate-500 dark:text-slate-400">{detail}</p>
+    </article>
+  );
+}
 
-        {/* If progress bar flag is active, render horizontal progress gauge bar */}
-        {showBar && (
-          <div className="mt-4 w-full bg-slate-100 dark:bg-slate-900 rounded-full h-1.5 overflow-hidden relative z-10 border border-slate-200/50 dark:border-white/5">
-            <div 
-              className="bg-gradient-to-r from-cyan-500 to-blue-500 h-full rounded-full"
-              style={{ width: `${barPercent}%` }}
-            />
-          </div>
-        )}
-      </>
-    )}
-  </motion.div>
-);
+// Render one honest service indicator using the response returned by its health endpoint.
+function ServiceIndicator({ label, status, detail }) {
+  // Map known endpoint responses to accessible status colors without conflating services.
+  const isHealthy = status === "healthy" || status === "operational";
+  const isUnknown = status === "unknown";
+  const colorClass = isHealthy
+    ? "bg-emerald-400"
+    : isUnknown
+      ? "bg-slate-400"
+      : "bg-rose-400";
 
-// Export default Dashboard functional page component
+  // Show a neutral unknown state when the health endpoint has not returned a result.
+  return (
+    <div className="flex min-w-0 items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900/70">
+      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${colorClass}`} aria-hidden="true" />
+      <div className="min-w-0">
+        <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">{label}</p>
+        <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{detail}</p>
+      </div>
+    </div>
+  );
+}
+
+// Export the existing dashboard route as a data-backed view over the current Express APIs.
 export default function Dashboard() {
-  // Navigation hook
+  // Reuse current route navigation for authentication redirects and quick actions.
   const navigate = useNavigate();
-  // Retrieve current active theme variables
+  // Reuse the app theme context rather than introducing a dashboard-only theme.
   const { theme } = useTheme();
-  // State variable carrying user's first name
+  // Store the personalized name decoded from the same access token used for API requests.
   const [userName, setUserName] = useState("User");
-  // State variable carrying overall library KPIs counts
-  const [stats, setStats] = useState({
-    total_analyses: 0,
-    active_risks: 0,
-    average_confidence: 0,
-    most_common_type: "N/A"
-  });
-  // State variable carrying recent contracts history lists
+  // Store aggregate metrics returned by the authenticated stats endpoint.
+  const [stats, setStats] = useState(null);
+  // Store the actual recent analysis records returned by the authenticated history endpoint.
   const [history, setHistory] = useState([]);
-  // State tracking API request loading statuses
+  // Track initial loading separately from refresh actions for clear feedback.
   const [loading, setLoading] = useState(true);
-  // State tracking server or connection offline error warning alerts
+  // Track refresh activity so users can refresh without losing the current data view.
+  const [refreshing, setRefreshing] = useState(false);
+  // Store API errors and avoid substituting invented records when requests fail.
   const [error, setError] = useState("");
+  // Store API and AI endpoint health independently; the backend has no database health route.
+  const [apiHealth, setApiHealth] = useState("unknown");
+  const [aiHealth, setAiHealth] = useState("unknown");
 
-  // Helper method to fetch all dashboard statistical metrics and history list
-  const fetchDashboardData = async () => {
-    // Clear old errors
-    setError("");
+  // Load real summary, history, and separately reported service endpoint health.
+  const fetchDashboardData = useCallback(async () => {
+    // Read the existing session token and redirect using the established auth flow if absent.
     const token = localStorage.getItem("access_token");
-    // Redirection check if session credentials are missing
     if (!token) {
       navigate("/login");
       return;
     }
 
+    // Keep the dashboard interactive during refreshes and clear only the previous request error.
+    setRefreshing(true);
+    setError("");
+
+    // Decode the current user's display name without changing or extending authentication.
     try {
-      // Decode identity variables from token
       const decoded = jwtDecode(token);
       setUserName(decoded.name ? decoded.name.split(" ")[0] : "User");
+    } catch {
+      setUserName("User");
+    }
 
-      // Set authorization headers
-      const headers = {
-        "Authorization": `Bearer ${token}`,
-        "Content-Type": "application/json"
-      };
+    // Fetch endpoint health independently so one service failure does not mislabel another.
+    const [apiResult, aiResult] = await Promise.allSettled([
+      fetch(`${API_URL}/`),
+      fetch(`${API_URL}/chat/health`),
+    ]);
+    if (apiResult.status === "fulfilled" && apiResult.value.ok) {
+      setApiHealth("healthy");
+    } else {
+      setApiHealth("offline");
+    }
+    if (aiResult.status === "fulfilled" && aiResult.value.ok) {
+      try {
+        const healthData = await aiResult.value.json();
+        setAiHealth(healthData.status || "unknown");
+      } catch {
+        setAiHealth("unknown");
+      }
+    } else {
+      setAiHealth("offline");
+    }
 
-      // Query database statistics and history history in parallel
-      const [statsRes, historyRes] = await Promise.all([
-        fetch("http://localhost:8000/contracts/stats/summary", { headers }),
-        fetch("http://localhost:8000/contracts/history", { headers })
+    // Request the same authenticated dashboard data already used by the existing page.
+    try {
+      const headers = { Authorization: `Bearer ${token}` };
+      const [statsResponse, historyResponse] = await Promise.all([
+        fetch(`${API_URL}/contracts/stats/summary`, { headers }),
+        fetch(`${API_URL}/contracts/history?limit=50&offset=0`, { headers }),
       ]);
 
-      // Clear token and redirect to login page if unauthorized (expired token)
-      if (statsRes.status === 401 || historyRes.status === 401) {
+      // Preserve the existing expired-token behavior when either protected endpoint rejects auth.
+      if (statsResponse.status === 401 || historyResponse.status === 401) {
         localStorage.removeItem("access_token");
         navigate("/login");
         return;
       }
 
-      // Block flow on server connection errors
-      if (!statsRes.ok || !historyRes.ok) {
-        throw new Error("Unable to fetch backend data");
+      // Treat failed data responses as unavailable instead of presenting generated sample content.
+      if (!statsResponse.ok || !historyResponse.ok) {
+        throw new Error("Dashboard data could not be loaded. Please try again.");
       }
 
-      // Parse JSON response bodies
-      const statsData = await statsRes.json();
-      const historyData = await historyRes.json();
-
-      // Compute active risk files count (confidence scores below 60% indicates potential risk items)
-      const calculatedActiveRisks = historyData.filter(item => item.confidence < 60).length;
-
-      // Save statistical counts
-      setStats({
-        total_analyses: statsData.total_analyses || 0,
-        active_risks: calculatedActiveRisks,
-        average_confidence: statsData.average_confidence || 0,
-        most_common_type: statsData.most_common_type || "N/A"
-      });
-
-      // Save recent history data list
-      setHistory(historyData);
-    } catch (err) {
-      // Fall back to offline simulation on connection failures
-      console.error("Dashboard connection error:", err);
-      setError("Unable to connect to live API server. Displaying offline simulation.");
-      
-      // Simulated mock files listing
-      const simulatedHistory = [
-        { id: "mock-1", filename: "Global Partners SLA.pdf", predicted_class: "Strategic Alliance", confidence: 45.5, analysis_date: new Date(Date.now() - 1000 * 60 * 12).toISOString() },
-        { id: "mock-2", filename: "Cloud Services MSA.pdf", predicted_class: "Collaboration", confidence: 92.3, analysis_date: new Date(Date.now() - 1000 * 60 * 60 * 2).toISOString() },
-        { id: "mock-3", filename: "Internal NDA v2.pdf", predicted_class: "NDA", confidence: 78.1, analysis_date: new Date(Date.now() - 1000 * 60 * 60 * 8).toISOString() },
-        { id: "mock-4", filename: "Vendor Logistics SOW.pdf", predicted_class: "Strategic Alliance", confidence: 48.0, analysis_date: new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString() }
-      ];
-
-      // Set simulated KPIs counts
-      setStats({
-        total_analyses: simulatedHistory.length,
-        active_risks: 2,
-        average_confidence: 65.98,
-        most_common_type: "Strategic Alliance"
-      });
-      // Save simulated list
-      setHistory(simulatedHistory);
+      // Save actual API responses; each history row remains distinct by its database record ID.
+      const [statsData, historyData] = await Promise.all([
+        statsResponse.json(),
+        historyResponse.json(),
+      ]);
+      setStats(statsData);
+      setHistory(Array.isArray(historyData) ? historyData : []);
+    } catch (requestError) {
+      // Keep current records on refresh errors and show a useful empty-state message on first load.
+      console.error("Dashboard data request failed:", requestError);
+      setError(requestError.message || "Unable to connect to the dashboard API.");
+      // Leave any previously loaded real records visible when a refresh temporarily fails.
     } finally {
-      // Reset loading statuses
+      // End both loading states after every completed fetch attempt.
       setLoading(false);
+      setRefreshing(false);
     }
-  };
-
-  // Side-effect mapping to fetch dashboard statistics when navigate changes
-  useEffect(() => {
-    fetchDashboardData();
   }, [navigate]);
 
+  // Fetch the dashboard once when the route becomes active.
+  useEffect(() => {
+    fetchDashboardData();
+  }, [fetchDashboardData]);
+
+  // Build chart rows from the real contract type aggregate returned by the API.
+  const contractTypeRows = useMemo(() => {
+    const typeEntries = Object.entries(stats?.contract_types || {}).sort((left, right) => right[1] - left[1]);
+    const highestCount = Math.max(1, ...typeEntries.map(([, count]) => count));
+    return typeEntries.slice(0, 5).map(([name, count]) => ({
+      name,
+      count,
+      width: `${Math.max(8, (count / highestCount) * 100)}%`,
+    }));
+  }, [stats]);
+
+  // Derive the newest real record timestamp for the small dashboard context line.
+  const latestActivity = history[0]?.analysis_date
+    ? formatTimestamp(history[0].analysis_date)
+    : null;
+
+  // Keep the existing dark identity while giving mobile content room below the compact sidebar.
   return (
-    // Outer page layout wrapper carrying theme class bindings
-    <div className={`flex min-h-screen ${theme === 'dark' ? 'dark' : ''} bg-slate-50 dark:bg-[#030712] text-slate-900 dark:text-white font-sans overflow-x-hidden transition-colors duration-300`}>
-      {/* Render left-aligned dashboard sidebar */}
+    <div className={`${theme === "dark" ? "dark" : ""} min-h-screen overflow-x-hidden bg-slate-50 font-sans text-slate-900 transition-colors dark:bg-[#030712] dark:text-white`}>
+      {/* Keep the existing sidebar and routes while allowing it to adapt at narrow widths. */}
       <Sidebar />
 
-      {/* Main content body viewport panel */}
-      <main className="ml-64 p-8 md:p-12 w-full max-w-[1600px] mx-auto min-h-screen flex flex-col justify-between">
-        
-        <div>
-          {/* --- HEADER PANEL --- */}
-          {/* Dynamic header welcome greeting and connection status */}
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12 relative">
-            {/* Left section: welcome text greeting */}
-            <motion.div
-              initial={{ opacity: 0, x: -30 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ duration: 0.5 }}
+      {/* Offset desktop content for the fixed sidebar and mobile content for the top navigation. */}
+      <main className="mx-auto min-h-screen w-full max-w-[1600px] px-4 pb-10 pt-36 sm:px-6 md:ml-64 md:w-[calc(100%-16rem)] md:px-8 md:pt-8 xl:px-10">
+        {/* Present the welcome and refresh controls as one clear page heading. */}
+        <header className="mb-7 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-cyan-700 dark:text-cyan-300">Contract intelligence workspace</p>
+            <h1 className="text-3xl font-semibold tracking-tight text-slate-950 dark:text-white sm:text-4xl">
+              Welcome back, <span className="bg-gradient-to-r from-cyan-500 to-blue-500 bg-clip-text text-transparent">{userName}</span>
+            </h1>
+            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">Your contract activity and analysis at a glance.</p>
+          </div>
+          {/* Refresh the same real endpoints without showing fake live-update copy. */}
+          <button
+            type="button"
+            onClick={fetchDashboardData}
+            disabled={refreshing}
+            className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-cyan-300 hover:text-cyan-700 disabled:cursor-wait disabled:opacity-60 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200 dark:hover:border-cyan-900 dark:hover:text-cyan-300 sm:self-auto"
+          >
+            <RefreshCw size={16} className={refreshing ? "animate-spin" : ""} aria-hidden="true" />
+            Refresh data
+          </button>
+        </header>
+
+        {/* Show the backend and chatbot endpoint statuses separately; database/model health is not exposed. */}
+        <section aria-label="Service status" className="mb-7 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-950/60">
+          <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
+            <Activity size={16} className="text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
+            Service status
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <ServiceIndicator label="Express API" status={apiHealth} detail={apiHealth === "healthy" ? "Root health endpoint reachable" : apiHealth === "unknown" ? "Checking endpoint" : "Endpoint unavailable"} />
+            <ServiceIndicator label="AI chat endpoint" status={aiHealth} detail={aiHealth === "unknown" ? "Checking endpoint" : `Health endpoint: ${aiHealth}`} />
+            <ServiceIndicator label="Database connectivity" status="unknown" detail="Not reported by an API health endpoint" />
+          </div>
+        </section>
+
+        {/* Keep API failures visible and let the rest of the page show an honest empty state. */}
+        {error && (
+          <div role="alert" className="mb-6 flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-200">
+            <AlertCircle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {/* Use only statistics returned from the Mongo-backed summary endpoint. */}
+        <section aria-label="Contract statistics" className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <MetricCard label="Total analyses" value={stats?.total_analyses ?? "—"} detail="Saved contract analysis records" icon={FileSearch} accent="bg-cyan-50 text-cyan-700 dark:bg-cyan-950/50 dark:text-cyan-300" loading={loading} />
+          <MetricCard label="Average confidence" value={stats ? `${Number(stats.average_confidence || 0).toFixed(1)}%` : "—"} detail="Mean model classification confidence" icon={ShieldCheck} accent="bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300" loading={loading} />
+          <MetricCard label="Most common type" value={stats?.most_common_type || "—"} detail="Most frequent saved classification" icon={BarChart3} accent="bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300" loading={loading} />
+          <MetricCard label="Latest analysis" value={latestActivity?.relative || (stats?.latest_analysis ? formatTimestamp(stats.latest_analysis).relative : "—")} detail={latestActivity?.absolute || "From the latest saved analysis timestamp"} icon={Clock3} accent="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300" loading={loading} />
+        </section>
+
+        {/* Keep the existing quick actions connected to the application's current destinations. */}
+        <section aria-label="Quick actions" className="mb-7 grid gap-4 lg:grid-cols-3">
+          {[
+            { title: "Analyze a contract", description: "Upload a PDF for classification and analysis.", icon: Upload, path: "/risk", color: "text-cyan-600 dark:text-cyan-300" },
+            { title: "Generate a contract", description: "Open the contract drafting workspace.", icon: FilePlus2, path: "/generate", color: "text-violet-600 dark:text-violet-300" },
+            { title: "Open negotiator", description: "Continue a contract conversation with the assistant.", icon: Bot, path: "/negotiator", color: "text-blue-600 dark:text-blue-300" },
+          // JSX component identifiers are valid render uses even though the base linter does not detect them.
+          // eslint-disable-next-line no-unused-vars
+          ].map(({ title, description, icon: Icon, path, color }) => (
+            <button
+              key={path}
+              type="button"
+              onClick={() => navigate(path)}
+              className="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-cyan-300 dark:border-slate-800 dark:bg-slate-950/70 dark:hover:border-cyan-900"
             >
-              <h1 className="text-4xl md:text-5xl font-black tracking-tight flex items-center gap-3">
-                Welcome back, <span className="bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-600 dark:from-cyan-400 dark:via-blue-400 dark:to-indigo-500 bg-clip-text text-transparent">{userName}</span>
-              </h1>
-              {/* Contextual description details depending on active risk counts */}
-              <p className="text-slate-500 dark:text-gray-400 mt-2 font-medium flex items-center gap-2">
-                <Sparkles size={16} className="text-cyan-600 dark:text-cyan-400" />
-                {stats.active_risks > 0 
-                  ? `You have ${stats.active_risks} contracts flagged with active risk items.` 
-                  : "All monitored contracts are within safe parameters."}
-              </p>
-            </motion.div>
-            
-            {/* Right section: live/offline connection node display wrapper */}
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="flex items-center gap-4 bg-white dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800/80 px-6 py-4 rounded-3xl backdrop-blur-md shadow-sm dark:shadow-md"
-            >
-              <div className="text-right">
-                <p className="text-[10px] font-black text-slate-400 dark:text-gray-500 uppercase tracking-widest">Network Node</p>
-                <p className={`text-xs font-bold flex items-center gap-2 mt-1 ${error ? 'text-yellow-600 dark:text-yellow-400' : 'text-cyan-600 dark:text-cyan-400'}`}>
-                  <span className={`w-2 h-2 rounded-full animate-pulse ${error ? 'bg-yellow-500' : 'bg-cyan-500'}`} />
-                  {error ? 'Running offline' : 'AI Database Connected'}
-                </p>
+              <span className={`rounded-xl bg-slate-100 p-3 dark:bg-slate-900 ${color}`}><Icon size={20} aria-hidden="true" /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold text-slate-900 dark:text-white">{title}</span>
+                <span className="mt-1 block text-xs leading-5 text-slate-500 dark:text-slate-400">{description}</span>
+              </span>
+              <ArrowUpRight size={16} className="shrink-0 text-slate-400 transition group-hover:text-cyan-600 dark:group-hover:text-cyan-300" aria-hidden="true" />
+            </button>
+          ))}
+        </section>
+
+        {/* Pair actual recent records with category analytics computed from actual backend aggregates. */}
+        <section className="grid gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.8fr)]">
+          <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-950/70 sm:p-6">
+            {/* Link to the existing full library while describing these as saved analyses. */}
+            <div className="mb-5 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-semibold text-slate-950 dark:text-white">Recent analyses</h2>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Latest saved contract records</p>
               </div>
-              {/* Refresh dashboard triggers */}
-              <button 
-                onClick={fetchDashboardData}
-                disabled={loading}
-                className="p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 text-slate-600 dark:text-white"
-              >
-                <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+              <button type="button" onClick={() => navigate("/library")} className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-700 hover:text-cyan-600 dark:text-cyan-300">
+                Contract library <ChevronRight size={14} aria-hidden="true" />
               </button>
-            </motion.div>
-          </div>
-
-          {/* Connection Error Warning Banner popup */}
-          {error && (
-            <motion.div 
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="mb-8 p-4 bg-yellow-500/10 border border-yellow-500/20 rounded-2xl text-yellow-600 dark:text-yellow-400 text-xs font-semibold flex items-center gap-3"
-            >
-              <AlertTriangle size={18} />
-              {error}
-            </motion.div>
-          )}
-
-          {/* --- KPI STATS GRID --- */}
-          {/* Row grid mapping KPI counts using StatCard sub-component */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-12">
-            <StatCard 
-              title="Total Scans" 
-              value={stats.total_analyses} 
-              change="+10%" 
-              icon={FileSearch} 
-              color="bg-cyan-500" 
-              loading={loading}
-            />
-            <StatCard 
-              title="Active Risks" 
-              value={stats.active_risks} 
-              change={stats.active_risks > 0 ? "+5%" : "0%"} 
-              icon={ShieldAlert} 
-              color="bg-red-500" 
-              loading={loading}
-            />
-            <StatCard 
-              title="AI Generations" 
-              value={stats.total_analyses * 2} 
-              change="+18%" 
-              icon={Zap} 
-              color="bg-indigo-500" 
-              loading={loading}
-            />
-            <StatCard 
-              title="Avg. Confidence" 
-              value={`${stats.average_confidence.toFixed(1)}%`} 
-              change="+4.2%" 
-              icon={CheckCircle} 
-              color="bg-green-500" 
-              showBar={true}
-              barPercent={stats.average_confidence}
-              loading={loading}
-            />
-          </div>
-
-          {/* --- QUICK ACTIONS BENTO --- */}
-          {/* Bento grid mapping dashboard quick access panels */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
-             {[
-               { 
-                 title: "Smart Upload", 
-                 icon: Upload, 
-                 desc: "Drag & drop PDF for instant AI risk scoring.", 
-                 path: "/risk" 
-               },
-               { 
-                 title: "Drafting Suite", 
-                 icon: FilePlus, 
-                 desc: "Generate MSA/NDA from firm playbooks.", 
-                 path: "https://4f9555ef7a3ae411ab.gradio.live"
-               },
-               { 
-                 title: "Negotiator", 
-                 icon: Bot, 
-                 desc: "Compare redlines with AI-suggested clauses.", 
-                 path: "/negotiator" 
-               }
-             ].map((action, i) => {
-               // Identify external Gradio links vs internal react pages paths
-               const isExternal = action.path.startsWith("http");
-               const handleClick = () => {
-                 if (isExternal) {
-                   window.location.href = action.path;
-                 } else {
-                   navigate(action.path);
-                 }
-               };
-               return (
-               // Individual Bento card wrapper
-               <motion.div 
-                 key={i}
-                 whileHover={{ scale: 1.02, y: -4 }}
-                 whileTap={{ scale: 0.98 }}
-                 onClick={handleClick}
-                 className="group p-8 rounded-[2.5rem] bg-white dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800/80 hover:border-cyan-500/30 transition-all cursor-pointer relative overflow-hidden shadow-sm dark:shadow-2xl backdrop-blur-xl"
-               >
-                 {/* Sliding hover link arrow icon */}
-                 <div className="absolute top-0 right-0 p-6 opacity-0 group-hover:opacity-100 text-cyan-600 dark:text-cyan-400 transition-all duration-300">
-                   <ArrowUpRight size={24} />
-                 </div>
-                 {/* Action Icon */}
-                 <action.icon size={28} className="text-cyan-600 dark:text-cyan-400 mb-6 group-hover:scale-110 transition-transform duration-300" />
-                 {/* Action Title */}
-                 <h3 className="text-xl font-bold mb-2 text-slate-800 dark:text-white group-hover:text-cyan-600 dark:group-hover:text-cyan-300 transition-colors">{action.title}</h3>
-                 {/* Action Description */}
-                 <p className="text-slate-500 dark:text-gray-400 text-sm leading-relaxed">{action.desc}</p>
-               </motion.div>
-               );
-             })}
-          </div>
-
-          {/* --- DATA TABLE & TIMELINE PIPELINE --- */}
-          {/* Split grid mapping recent contracts tables left, recent events updates timeline right */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 mb-12">
-            
-            {/* Left section: Priority Pipeline Contract log list */}
-            <div className="lg:col-span-8 bg-white dark:bg-slate-950/30 border border-slate-200 dark:border-slate-800/80 rounded-[2.5rem] p-8 backdrop-blur-xl shadow-sm dark:shadow-2xl text-slate-900 dark:text-white">
-              <div className="flex justify-between items-center mb-8">
-                <h2 className="text-xl font-bold flex items-center gap-2">
-                  <Database size={18} className="text-cyan-600 dark:text-cyan-400" /> Priority Pipeline
-                </h2>
-                {/* Vault library redirection link */}
-                <button 
-                  onClick={() => navigate('/library')} 
-                  className="text-[10px] font-black text-cyan-600 dark:text-cyan-400 uppercase tracking-widest hover:text-cyan-500 hover:underline flex items-center gap-1"
-                >
-                  View Library <ChevronRight size={12} />
-                </button>
-              </div>
-              
-              {/* Responsive table mapping contracts */}
-              <div className="overflow-x-auto">
-                {loading ? (
-                  // Pulse placeholder loaders
-                  <div className="space-y-4 py-4">
-                    {[1, 2, 3].map((n) => (
-                      <div key={n} className="flex justify-between items-center animate-pulse py-4 border-b border-slate-100 dark:border-slate-900">
-                        <div className="w-1/3 h-5 bg-slate-200 dark:bg-slate-800 rounded" />
-                        <div className="w-16 h-5 bg-slate-200 dark:bg-slate-800 rounded-full" />
-                        <div className="w-20 h-5 bg-slate-200 dark:bg-slate-800 rounded" />
-                        <div className="w-8 h-8 bg-slate-200 dark:bg-slate-800 rounded" />
-                      </div>
-                    ))}
-                  </div>
-                ) : history.length === 0 ? (
-                  // Empty contracts pipeline placeholder
-                  <div className="text-center py-12 text-slate-400">
-                    <FileSearch className="mx-auto mb-4 opacity-30" size={48} />
-                    <p className="font-bold">No active agreements found</p>
-                    <p className="text-xs mt-1">Upload a PDF contract to initialize scans</p>
-                  </div>
-                ) : (
-                  // Main log table listing properties
-                  <table className="w-full">
-                    <thead>
-                      <tr className="text-slate-400 dark:text-gray-500 text-[10px] font-black uppercase tracking-widest border-b border-slate-100 dark:border-slate-800 pb-4">
-                        <th className="pb-4 text-left font-black">Agreement Name</th>
-                        <th className="pb-4 text-left font-black">Risk Level</th>
-                        <th className="pb-4 text-left font-black">Status</th>
-                        <th className="pb-4 text-right font-black">Redlines</th>
-                      </tr>
-                    </thead>
-                    <tbody className="text-sm">
-                      {/* Map slice containing the first 5 records */}
-                      {history.slice(0, 5).map((item, i) => {
-                        let riskLabel = "Low";
-                        let riskColor = "bg-green-500/10 text-green-600 dark:text-green-400 border border-green-500/20";
-                        // Assign risk label strings based on confidence metrics
-                        if (item.confidence < 60) {
-                          riskLabel = "High";
-                          riskColor = "bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20";
-                        } else if (item.confidence < 80) {
-                          riskLabel = "Medium";
-                          riskColor = "bg-yellow-500/10 text-yellow-600 dark:text-yellow-400 border border-yellow-500/20";
-                        }
-
-                        return (
-                          <tr key={item.id || i} className="group border-b border-slate-100 dark:border-slate-900/60 hover:bg-slate-500/[0.02] dark:hover:bg-white/[0.01] transition-colors">
-                            {/* Contract Name */}
-                            <td className="py-5 font-bold text-slate-800 dark:text-gray-200 group-hover:text-cyan-600 dark:group-hover:text-white transition-colors max-w-[200px] truncate" title={item.filename}>
-                              {item.filename}
-                            </td>
-                            {/* Computed risk badge */}
-                            <td className="py-5">
-                              <span className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider ${riskColor}`}>
-                                {riskLabel}
-                              </span>
-                            </td>
-                            {/* predicted classification */}
-                            <td className="py-5 text-slate-500 dark:text-gray-400 font-medium">
-                              {item.predicted_class || "Classification Pending"}
-                            </td>
-                            {/* Actions redirecting to negotiator */}
-                            <td className="py-5 text-right">
-                              <button 
-                                onClick={() => navigate('/negotiator')} 
-                                className="p-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-400 dark:text-gray-400 hover:text-cyan-600 dark:hover:text-cyan-400 hover:border-cyan-500/20 transition-all"
-                              >
-                                <ArrowUpRight size={14} />
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                )}
-              </div>
             </div>
-
-            {/* Right section: Live Updates events timeline */}
-            <div className="lg:col-span-4 bg-white dark:bg-slate-950/30 border border-slate-200 dark:border-slate-800/80 rounded-[2.5rem] p-8 backdrop-blur-xl shadow-sm dark:shadow-2xl text-slate-900 dark:text-white">
-              <h2 className="text-xl font-bold mb-8 flex items-center gap-2">
-                <Activity size={18} className="text-cyan-600 dark:text-cyan-400" /> Live Updates
-              </h2>
-              
-              {/* Check loading status */}
-              {loading ? (
-                // Pulse loader
-                <div className="space-y-6">
-                  {[1, 2, 3].map((n) => (
-                    <div key={n} className="flex gap-4 animate-pulse">
-                      <div className="w-8 h-8 bg-slate-200 dark:bg-slate-800 rounded-full" />
-                      <div className="flex-1 space-y-2">
-                        <div className="w-2/3 h-4 bg-slate-200 dark:bg-slate-800 rounded" />
-                        <div className="w-1/2 h-3 bg-slate-200 dark:bg-slate-800 rounded" />
-                      </div>
-                    </div>
+            {/* Keep the wide table scrollable on narrow screens instead of clipping columns. */}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[620px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-[11px] uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                    <th className="pb-3 pr-4 font-semibold">Contract</th>
+                    <th className="pb-3 pr-4 font-semibold">Classification</th>
+                    <th className="pb-3 pr-4 font-semibold">Confidence</th>
+                    <th className="pb-3 text-right font-semibold">Analyzed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading && [1, 2, 3].map((row) => (
+                    <tr key={row} className="border-b border-slate-100 dark:border-slate-900">
+                      <td colSpan="4" className="py-4"><span className="block h-4 animate-pulse rounded bg-slate-100 dark:bg-slate-900" /></td>
+                    </tr>
                   ))}
-                </div>
-              ) : history.length === 0 ? (
-                // Empty logs placeholder
-                <div className="text-center py-12 text-slate-400">
-                  <Clock className="mx-auto mb-4 opacity-30" size={36} />
-                  <p className="font-bold text-sm">No recent logs</p>
-                </div>
-              ) : (
-                // Vertical updates timeline
-                <div className="space-y-8 relative">
-                  {/* Dashed timeline spine line */}
-                  <div className="absolute left-4 top-0 bottom-0 w-px bg-slate-200 dark:bg-slate-800 ml-[-1px] border-dashed" />
-                  {/* Map slice of the first 4 events */}
-                  {history.slice(0, 4).map((act, i) => {
-                    const isHigh = act.confidence < 60;
-                    // Format node colors depending on risk state
-                    const iconColor = isHigh 
-                      ? "text-red-600 dark:text-red-400 bg-red-500/10 dark:bg-red-900/30 border border-red-500/20" 
-                      : "text-green-600 dark:text-green-400 bg-green-500/10 dark:bg-green-900/30 border border-green-500/20";
-                    const NodeIcon = isHigh ? AlertTriangle : CheckCircle;
-
+                  {!loading && history.length === 0 && (
+                    <tr><td colSpan="4" className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">{error ? "Analysis records are unavailable until the API reconnects." : "No contract analyses have been saved yet."}</td></tr>
+                  )}
+                  {!loading && history.slice(0, 6).map((record) => {
+                    // Render every database record separately so repeat filenames remain traceable.
+                    const timestamp = formatTimestamp(record.analysis_date);
                     return (
-                      <div key={act.id || i} className="relative flex gap-6 pl-2 group">
-                        {/* Status Node Ring icon bubble */}
-                        <div className={`w-8 h-8 rounded-full flex items-center justify-center relative z-10 transition-transform group-hover:scale-105 duration-200 ${iconColor}`}>
-                          <NodeIcon size={14} />
-                        </div>
-                        {/* Event details text content */}
-                        <div>
-                          <h4 className="text-sm font-bold text-slate-800 dark:text-gray-200 group-hover:text-cyan-600 dark:group-hover:text-white transition-colors">
-                            {isHigh ? "Risk Alert Detected" : "Classification Synced"}
-                          </h4>
-                          <p className="text-xs text-slate-500 dark:text-gray-400 mt-1 max-w-[200px] truncate" title={act.filename}>
-                            {act.filename} ({act.predicted_class})
-                          </p>
-                          {/* Elapsed relative timestamp */}
-                          <span className="text-[9px] text-slate-400 dark:text-slate-500 font-bold uppercase mt-2 block">
-                            {formatTimeAgo(act.analysis_date)}
-                          </span>
-                        </div>
-                      </div>
+                      <tr key={record.id} className="border-b border-slate-100 last:border-0 dark:border-slate-900">
+                        <td className="max-w-[220px] py-4 pr-4">
+                          <p className="truncate font-medium text-slate-800 dark:text-slate-100" title={record.filename}>{record.filename}</p>
+                          <p className="mt-1 truncate text-[10px] text-slate-400" title={`Record ${record.id}`}>Record {record.id}</p>
+                        </td>
+                        <td className="py-4 pr-4 text-slate-600 dark:text-slate-300">{record.predicted_class || "Unclassified"}</td>
+                        <td className="py-4 pr-4">
+                          <span className="rounded-full bg-cyan-50 px-2.5 py-1 text-xs font-semibold text-cyan-800 dark:bg-cyan-950/50 dark:text-cyan-200">{Number(record.confidence).toFixed(1)}%</span>
+                        </td>
+                        <td className="py-4 text-right text-xs text-slate-500 dark:text-slate-400" title={timestamp.absolute}>{timestamp.relative}</td>
+                      </tr>
                     );
                   })}
-                </div>
-              )}
+                </tbody>
+              </table>
             </div>
+          </article>
 
+          {/* Present the available contract-type distribution, not unsupported risk counts. */}
+          <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-950/70 sm:p-6">
+            <div className="mb-5 flex items-start gap-3">
+              <span className="rounded-xl bg-violet-50 p-2.5 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300"><BarChart3 size={18} aria-hidden="true" /></span>
+              <div>
+                <h2 className="font-semibold text-slate-950 dark:text-white">Contract type mix</h2>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Saved classifications from the summary endpoint</p>
+              </div>
+            </div>
+            {loading ? (
+              <div className="space-y-5" aria-label="Loading contract types">{[1, 2, 3].map((row) => <div key={row} className="h-8 animate-pulse rounded bg-slate-100 dark:bg-slate-900" />)}</div>
+            ) : contractTypeRows.length ? (
+              <div className="space-y-5">
+                {contractTypeRows.map(({ name, count, width }) => (
+                  <div key={name}>
+                    <div className="mb-2 flex items-center justify-between gap-3 text-xs">
+                      <span className="truncate font-medium text-slate-700 dark:text-slate-200" title={name}>{name}</span>
+                      <span className="shrink-0 text-slate-500 dark:text-slate-400">{count}</span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-900">
+                      <div className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-blue-500" style={{ width }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-slate-200 px-4 py-9 text-center dark:border-slate-800">
+                <CheckCircle2 size={22} className="mx-auto mb-2 text-slate-400" aria-hidden="true" />
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-200">No classification data yet</p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Analyze a contract to populate this chart.</p>
+              </div>
+            )}
+            {/* Make the analytics scope clear where the API does not provide risk finding data. */}
+            <p className="mt-5 border-t border-slate-100 pt-4 text-[11px] leading-5 text-slate-500 dark:border-slate-800 dark:text-slate-400">
+              Risk findings and database connectivity are not currently exposed by dashboard endpoints.
+            </p>
+          </article>
+        </section>
+
+        {/* Label activity based on saved analysis records and their actual timestamps. */}
+        <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-950/70 sm:p-6">
+          <div className="mb-4 flex items-center gap-2">
+            <Activity size={17} className="text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
+            <h2 className="font-semibold text-slate-950 dark:text-white">Recent activity</h2>
           </div>
-        </div>
-
+          {loading ? (
+            <div className="h-14 animate-pulse rounded bg-slate-100 dark:bg-slate-900" />
+          ) : history.length ? (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {history.slice(0, 4).map((record) => {
+                // Use the same real history fields and timestamp format as the table above.
+                const timestamp = formatTimestamp(record.analysis_date);
+                return (
+                  <div key={record.id} className="flex min-w-0 gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-900/70">
+                    <span className="mt-0.5 rounded-lg bg-cyan-50 p-2 text-cyan-700 dark:bg-cyan-950/50 dark:text-cyan-300"><FileSearch size={15} aria-hidden="true" /></span>
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100" title={record.filename}>{record.filename}</p>
+                      <p className="mt-1 truncate text-[11px] text-slate-500 dark:text-slate-400">{record.predicted_class || "Unclassified"}</p>
+                      <time className="mt-2 block text-[10px] text-slate-400" dateTime={record.analysis_date || undefined} title={timestamp.absolute}>{timestamp.relative}</time>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="py-4 text-sm text-slate-500 dark:text-slate-400">No saved analysis activity is available.</p>
+          )}
+        </section>
       </main>
     </div>
   );

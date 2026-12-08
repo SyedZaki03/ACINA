@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+python-multipart
+python-dotenv
+torch==2.2.0
+transformers==4.38.0
+numpy
+pandas
+scikit-learn
+pymongo

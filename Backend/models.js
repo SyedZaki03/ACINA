@@ -38,9 +38,14 @@ const userSchema = new mongoose.Schema({
 const contractAnalysisSchema = new mongoose.Schema({
   // Reference to the user who uploaded/analyzed the contract (required ObjectId linking to 'User' collection)
   user_id: {
+    // Defines type as MongoDB ObjectId reference
     type: mongoose.Schema.Types.ObjectId,
+    // References the User model schema
     ref: 'User',
-    required: true
+    // Specifies that this field is required
+    required: true,
+    // Compiles database index on user_id to optimize search queries and avoid full collection scans
+    index: true
   },
   // The original filename of the uploaded contract document (required, string)
   filename: {

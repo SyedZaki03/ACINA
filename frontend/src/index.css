@@ -3,6 +3,228 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-html, body, #root {
-	font-family: 'Outfit', sans-serif;
+/* Set a calm neutral canvas and consistent text defaults for every route. */
+@layer base {
+  :root {
+    color-scheme: light;
+    --acina-page: #f5f8fa;
+    --acina-surface: #ffffff;
+    --acina-ink: #1b3041;
+    --acina-muted: #5d7180;
+    --acina-line: #dce5eb;
+    --acina-teal: #087e88;
+    --acina-teal-soft: #e6f4f3;
+    --acina-blue: #426f9c;
+    --acina-violet: #706393;
+  }
+
+  /* Keep dark mode available with softer navy surfaces and less glaring text. */
+  :root.dark {
+    color-scheme: dark;
+    --acina-page: #101b29;
+    --acina-surface: #172535;
+    --acina-ink: #edf3f6;
+    --acina-muted: #a7b7c4;
+    --acina-line: #2d4051;
+    --acina-teal: #75c9c8;
+    --acina-teal-soft: #1b3b43;
+    --acina-blue: #8db5dd;
+    --acina-violet: #b4a9d4;
+  }
+
+  /* Apply the shared font and color tokens even on routes with few utility classes. */
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    font-family: 'Outfit', sans-serif;
+  }
+
+  body {
+    background-color: var(--acina-page);
+    color: var(--acina-ink);
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+}
+
+/* Remap legacy dark-only utility colors in light mode so all existing public pages feel cohesive. */
+@layer utilities {
+  /* Drift soft color washes inside full-page backgrounds, below each page's interactive content. */
+  @keyframes acina-ambient-drift {
+    0% {
+      background-position: 0% 0%, 100% 100%;
+    }
+
+    50% {
+      background-position: 55% 35%, 30% 65%;
+    }
+
+    100% {
+      background-position: 100% 60%, 0% 10%;
+    }
+  }
+
+  /* Add a barely-there teal, sky, and lavender movement to light page canvases. */
+  :root:not(.dark) [class~="min-h-screen"] {
+    background-image:
+      radial-gradient(ellipse at center, rgb(8 126 136 / 8%) 0%, transparent 66%),
+      radial-gradient(ellipse at center, rgb(93 126 174 / 7%) 0%, transparent 68%);
+    background-size: 135% 115%, 125% 130%;
+    animation: acina-ambient-drift 34s ease-in-out infinite alternate;
+  }
+
+  /* Keep the same gentle motion in dark mode using dimmer, softer accent colors. */
+  :root.dark [class~="min-h-screen"] {
+    background-image:
+      radial-gradient(ellipse at center, rgb(55 154 158 / 10%) 0%, transparent 66%),
+      radial-gradient(ellipse at center, rgb(90 113 164 / 9%) 0%, transparent 68%);
+    background-size: 135% 115%, 125% 130%;
+    animation: acina-ambient-drift 34s ease-in-out infinite alternate;
+  }
+
+  /* Honor accessibility settings for visitors who ask the browser to reduce motion. */
+  @media (prefers-reduced-motion: reduce) {
+    :root:not(.dark) [class~="min-h-screen"],
+    :root.dark [class~="min-h-screen"] {
+      animation: none;
+      background-position: 50% 50%, 50% 50%;
+    }
+  }
+
+  /* Use softer navy depth, clear card surfaces, and muted teal accents in dark mode too. */
+  :root.dark [class~="bg-[#020617]"],
+  :root.dark [class~="bg-[#030712]"] {
+    background-color: var(--acina-page);
+  }
+
+  :root.dark [class~="bg-slate-950"],
+  :root.dark [class~="bg-slate-950/70"],
+  :root.dark [class~="bg-slate-950/50"],
+  :root.dark [class~="bg-slate-950/40"],
+  :root.dark [class~="bg-slate-950/30"],
+  :root.dark [class~="bg-[#0B1220]/95"],
+  :root.dark [class~="bg-[#0B1220]/90"] {
+    background-color: var(--acina-surface);
+  }
+
+  :root.dark [class~="text-cyan-400"],
+  :root.dark [class~="dark:text-cyan-400"],
+  :root.dark [class~="text-cyan-300"],
+  :root.dark [class~="dark:text-cyan-300"] {
+    color: var(--acina-teal);
+  }
+
+  :root.dark [class~="border-slate-800"],
+  :root.dark [class~="border-slate-900"],
+  :root.dark [class~="dark:border-slate-800"] {
+    border-color: var(--acina-line);
+  }
+
+  :root:not(.dark) [class~="bg-[#020617]"],
+  :root:not(.dark) [class~="bg-[#030712]"] {
+    background-color: var(--acina-page);
+  }
+
+  /* Let the existing authentication artwork fade into the light page canvas. */
+  :root:not(.dark) [class~="from-[#020617]"] {
+    background-image: linear-gradient(to left, #f5f8fa 0%, rgb(245 248 250 / 92%) 54%, transparent 100%);
+  }
+
+  /* Turn the legacy navy card shades into clean white or pale blue-gray surfaces. */
+  :root:not(.dark) [class~="bg-[#0B1220]/95"],
+  :root:not(.dark) [class~="bg-[#0B1220]/90"],
+  :root:not(.dark) [class~="bg-slate-950"],
+  :root:not(.dark) [class~="bg-slate-950/70"],
+  :root:not(.dark) [class~="bg-slate-950/50"],
+  :root:not(.dark) [class~="bg-slate-950/40"],
+  :root:not(.dark) [class~="bg-slate-950/30"] {
+    background-color: var(--acina-surface);
+  }
+
+  /* Soften supporting dark card layers, glass panels, and negotiation work areas. */
+  :root:not(.dark) [class~="bg-slate-900"],
+  :root:not(.dark) [class~="bg-slate-900/50"],
+  :root:not(.dark) [class~="bg-slate-900/40"],
+  :root:not(.dark) [class~="bg-slate-900/30"],
+  :root:not(.dark) [class~="bg-slate-900/20"],
+  :root:not(.dark) [class~="bg-slate-800/50"],
+  :root:not(.dark) [class~="bg-[#050a18]"] {
+    background-color: #edf3f6;
+  }
+
+  /* Keep tinted AI and classification surfaces quiet in light mode. */
+  :root:not(.dark) [class~="bg-cyan-950/50"],
+  :root:not(.dark) [class~="bg-cyan-500/20"],
+  :root:not(.dark) [class~="bg-cyan-500/30"],
+  :root:not(.dark) [class~="bg-cyan-500/5"],
+  :root:not(.dark) [class~="bg-blue-500/10"],
+  :root:not(.dark) [class~="bg-blue-500/20"],
+  :root:not(.dark) [class~="bg-blue-600/10"] {
+    background-color: #eaf2f7;
+  }
+
+  /* Restyle translucent header and action surfaces that were designed for navy backgrounds. */
+  :root:not(.dark) [class~="bg-slate-950/80"],
+  :root:not(.dark) [class~="bg-white/5"],
+  :root:not(.dark) [class~="bg-white/10"] {
+    background-color: rgb(255 255 255 / 88%);
+  }
+
+  /* Replace white-on-navy copy with readable ink while preserving transparent gradient text. */
+  :root:not(.dark) [class~="text-white"] {
+    color: var(--acina-ink);
+  }
+
+  /* Raise muted legacy gray text contrast on the new light surfaces. */
+  :root:not(.dark) [class~="text-gray-300"],
+  :root:not(.dark) [class~="text-gray-400"],
+  :root:not(.dark) [class~="text-gray-500"],
+  :root:not(.dark) [class~="text-slate-400"],
+  :root:not(.dark) [class~="text-slate-500"] {
+    color: var(--acina-muted);
+  }
+
+  /* Replace neon cyan and electric blue copy with calmer legal-workspace accents. */
+  :root:not(.dark) [class~="text-cyan-300"],
+  :root:not(.dark) [class~="text-cyan-400"],
+  :root:not(.dark) [class~="text-cyan-500"],
+  :root:not(.dark) [class~="text-cyan-600"],
+  :root:not(.dark) [class~="text-cyan-700"] {
+    color: var(--acina-teal);
+  }
+
+  :root:not(.dark) [class~="text-blue-400"],
+  :root:not(.dark) [class~="text-blue-500"] {
+    color: var(--acina-blue);
+  }
+
+  :root:not(.dark) [class~="text-indigo-500"],
+  :root:not(.dark) [class~="text-violet-400"],
+  :root:not(.dark) [class~="text-violet-500"] {
+    color: var(--acina-violet);
+  }
+
+  /* Give legacy dark borders a quiet, consistent edge on light cards. */
+  :root:not(.dark) [class~="border-slate-800"],
+  :root:not(.dark) [class~="border-slate-700"],
+  :root:not(.dark) [class~="border-slate-900"],
+  :root:not(.dark) [class~="border-white/10"],
+  :root:not(.dark) [class~="border-white/5"] {
+    border-color: var(--acina-line);
+  }
+
+  /* Keep accent fills subtle so the interface guides attention without glowing. */
+  :root:not(.dark) [class~="bg-cyan-500/10"],
+  :root:not(.dark) [class~="bg-cyan-400/10"] {
+    background-color: var(--acina-teal-soft);
+  }
+
+  :root:not(.dark) [class~="bg-cyan-500"] {
+    background-color: var(--acina-teal);
+  }
+
+  :root:not(.dark) [class~="border-cyan-500/40"],
+  :root:not(.dark) [class~="border-cyan-500/50"] {
+    border-color: #9cc9c8;
+  }
 }

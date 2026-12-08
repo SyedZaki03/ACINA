@@ -1,9 +1,7 @@
 // Import React and hooks for tracking context state, effects, and page routes
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 // Import NavLink for active menu state routing, useNavigate to trigger redirect pathing
 import { NavLink, useNavigate } from "react-router-dom";
-// Import motion from framer-motion to slide indicator badges smoothly
-import { motion } from "framer-motion";
 // Import jwt-decode library to read authentication payload variables directly
 import { jwtDecode } from "jwt-decode";
 // Import vector icons from lucide-react to render sidebar options
@@ -28,34 +26,26 @@ export default function Sidebar() {
   const navigate = useNavigate();
   // Retrieve current active theme variables
   const { theme } = useTheme();
-  // State variables carrying decoded user details
-  const [user, setUser] = useState({ name: "User", email: "" });
-
-  // Side-effect mapping to read local session details when sidebar mounts
-  useEffect(() => {
-    // Check if session token exists
+  // Read decoded session details once during state initialization to avoid a render-only effect.
+  const [user] = useState(() => {
+    // Return the existing generic account presentation when no authenticated session is stored.
     const token = localStorage.getItem("access_token");
-    if (token) {
-      try {
-        // Decode token payload
-        const decoded = jwtDecode(token);
-        // Set user state parameter variables
-        setUser({
-          name: decoded.name || "User",
-          email: decoded.email || ""
-        });
-      } catch (error) {
-        // Log details if decoding fails
-        console.error("Invalid token");
-      }
+    if (!token) return { name: "User", email: "" };
+
+    // Decode the same token claims as before and safely fall back when a token is malformed.
+    try {
+      const decoded = jwtDecode(token);
+      return { name: decoded.name || "User", email: decoded.email || "" };
+    } catch {
+      return { name: "User", email: "" };
     }
-  }, []); // Run only on initial mount
+  });
 
   // Sidebar navigation options list
   const menu = [
     { name: "Dashboard", icon: LayoutDashboard, path: "/dashboard" },
     // External path targeting Gradio frontend draft tools
-    { name: "Generate", icon: FileEdit, path: "https://4f9555ef7a3ae411ab.gradio.live" },
+    { name: "Generate", icon: FileEdit, path: "https://8d0c5a115259b279e9.gradio.live" },
     { name: "Negotiator", icon: MessageSquareText, path: "/negotiator" },
     { name: "Library", icon: Library, path: "/library" },
     { name: "Risk Analysis", icon: ShieldAlert, path: "/risk" },
@@ -80,10 +70,10 @@ export default function Sidebar() {
 
   return (
     // Sidebar layout container with dynamic dark theme state toggle classes
-    <aside className={`w-64 h-screen fixed top-0 left-0 z-50 ${theme === 'dark' ? 'dark' : ''} bg-white dark:bg-[#020617] border-r border-slate-200 dark:border-slate-800 flex flex-col font-sans transition-colors duration-300`}>
+      <aside className={`w-full md:w-64 h-auto md:h-screen fixed top-0 left-0 z-50 ${theme === 'dark' ? 'dark' : ''} bg-white dark:bg-[#020617] border-b md:border-b-0 md:border-r border-slate-200 dark:border-slate-800 flex flex-col font-sans transition-colors duration-300`}>
       
       {/* --- BRAND SECTION --- */}
-      <div className="p-8">
+      <div className="p-3 md:p-8">
         {/* Brand logo container mapping to home redirection */}
         <div className="flex items-center gap-3 group cursor-pointer" onClick={() => navigate("/")}>
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-400 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20 group-hover:rotate-6 transition-transform">
@@ -95,18 +85,18 @@ export default function Sidebar() {
 
       {/* --- NAVIGATION --- */}
       {/* Vertical list navigation menu options */}
-      <nav className="flex-grow px-4 space-y-1">
+      <nav className="flex min-w-0 gap-1 overflow-x-auto px-3 pb-2 md:block md:flex-grow md:space-y-1 md:overflow-visible md:px-4 md:pb-0">
         {menu.map((item, i) => {
           // Identify external links (Gradio) vs internal routes
-          const isExternal = item.path.startsWith("http");
+          const isExternal = item.path.trim().startsWith("http");
           
           // Render HTML anchor tag for Gradio tools
           if (isExternal) {
             return (
               <a
                 key={i}
-                href={item.path}
-                className="flex items-center justify-between px-4 py-3 rounded-xl transition-all duration-300 group text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5"
+                href={item.path.trim()}
+                className="flex shrink-0 items-center justify-between rounded-xl px-3 py-2 transition-all duration-300 group text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 md:px-4 md:py-3"
               >
                 <div className="flex items-center gap-3">
                   <item.icon 
@@ -126,7 +116,7 @@ export default function Sidebar() {
               to={item.path}
               // Dynamically style based on isActive status passed by NavLink
               className={({ isActive }) =>
-                `flex items-center justify-between px-4 py-3 rounded-xl transition-all duration-300 group ${
+                `flex shrink-0 items-center justify-between rounded-xl px-3 py-2 transition-all duration-300 group md:px-4 md:py-3 ${
                   isActive
                     ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 shadow-[inset_0_0_20px_rgba(34,211,238,0.05)] border border-cyan-500/10"
                     : "text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5"
@@ -145,9 +135,9 @@ export default function Sidebar() {
                   </div>
                   {/* Chevron sliding entry indicator badge for active item */}
                   {isActive && (
-                    <motion.div layoutId="sidebar-indicator">
+                    <div>
                       <ChevronRight size={14} className="text-cyan-600 dark:text-cyan-400" />
-                    </motion.div>
+                    </div>
                   )}
                 </>
               )}
@@ -158,7 +148,7 @@ export default function Sidebar() {
 
       {/* --- LOGGED IN USER SECTION --- */}
       {/* Bottom footer elements rendering session identity profile metadata */}
-      <div className="p-4 mt-auto border-t border-slate-200 dark:border-slate-800">
+      <div className="hidden p-4 mt-auto border-t border-slate-200 dark:border-slate-800 md:block">
         {/* Profile Card wrapper block */}
         <div className="flex items-center gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/50 mb-4 border border-slate-200 dark:border-slate-800 group hover:border-cyan-500/30 transition-all cursor-default">
            {/* Avatar bubble showing username initials or generic User icon */}
@@ -183,7 +173,7 @@ export default function Sidebar() {
       </div>
 
       {/* Version subtitle string footer text */}
-      <div className="px-8 pb-6 text-[10px] font-bold text-slate-400 dark:text-slate-700 uppercase tracking-widest">
+      <div className="hidden px-8 pb-6 text-[10px] font-bold text-slate-400 dark:text-slate-700 uppercase tracking-widest md:block">
         Intelligence v2.1
       </div>
     </aside>

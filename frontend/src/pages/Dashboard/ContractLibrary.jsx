@@ -24,6 +24,8 @@ import Sidebar from "../../components/Sidebar";
 // Import custom theme state hook helper
 import { useTheme } from "../../context/ThemeContext";
 
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+
 // Export default ContractLibrary functional page component
 export default function ContractLibrary() {
   // Navigation hook instantiation
@@ -32,8 +34,8 @@ export default function ContractLibrary() {
   const { theme } = useTheme();
   // State variable controlling the selection of active categories tab ("All", "Active", etc.)
   const [activeTab, setActiveTab] = useState("All");
-  // State variable carrying loaded contract documents lists
-  const [contracts, setContracts] = useState([]);
+  // State variable carrying loaded contract documents lists directly from the API (unfiltered)
+  const [rawContracts, setRawContracts] = useState([]);
   // State tracking API request loading statuses
   const [loading, setLoading] = useState(true);
   // State carrying server or connection error logs
@@ -44,22 +46,49 @@ export default function ContractLibrary() {
   const [offset, setOffset] = useState(0);
   // Constant indicating pagination limit sizes
   const [limit] = useState(15);
-  
-  // State tracking aggregate library counts (low, med, high risk items)
-  const [summaryStats, setSummaryStats] = useState({
-    total: 0,
-    signed: 0,
-    awaiting: 0,
-    highRisk: 0
-  });
+
+  // Compute filtered and searched contracts on the fly from the rawContracts state
+  const contracts = React.useMemo(() => {
+    // Apply tab filter matching (All, Active, Review, Negotiation)
+    const filtered = rawContracts.filter(c => {
+      // If active tab is "All", include all items
+      if (activeTab === "All") return true;
+      // Otherwise match the category status
+      return c.status === activeTab;
+    });
+
+    // Apply search keyword matching against filename or predicted type class
+    return filtered.filter(c =>
+      // Case-insensitive check of filename name
+      c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      // Case-insensitive check of predicted type
+      c.type.toLowerCase().includes(searchTerm.toLowerCase())
+    );
+  }, [rawContracts, activeTab, searchTerm]);
+
+  // Compute summary statistics on the fly based on the full raw list of contracts
+  const summaryStats = React.useMemo(() => {
+    // Total count of contracts
+    const total = rawContracts.length;
+    // Count of contracts classified with low risk (confidence >= 80)
+    const signed = rawContracts.filter(c => c.confidence >= 80).length;
+    // Count of contracts awaiting review (confidence between 60 and 80)
+    const awaiting = rawContracts.filter(c => c.confidence >= 60 && c.confidence < 80).length;
+    // Count of contracts with high risk flags (confidence < 60)
+    const highRisk = rawContracts.filter(c => c.confidence < 60).length;
+
+    // Return aggregated stats counts
+    return { total, signed, awaiting, highRisk };
+  }, [rawContracts]);
 
   // Allowed categories tabs definitions list
   const categories = ["All", "Active", "Review", "Negotiation"];
 
-  // Side-effect mapping to fetch contract data when the tab selection, search keywords, or page offset updates
+  // Side-effect mapping to fetch contract data only when the page offset index updates, avoiding redundant fetches on search keystrokes
   useEffect(() => {
+    // Fetch contract library items
     fetchContracts();
-  }, [activeTab, searchTerm, offset]); // Re-run if query variables update
+  }, [offset]); // Re-run if page offset changes
 
   // Helper method to fetch analyzed contracts from the database
   const fetchContracts = async () => {
@@ -69,22 +98,30 @@ export default function ContractLibrary() {
     setError("");
     
     try {
+      // Get authentication token from storage
       const token = localStorage.getItem("access_token");
       // Enforce session presence validation checks
       if (!token) {
+        // Set error message
         setError("Authentication required. Please login again.");
+        // Turn off loader
         setLoading(false);
+        // Terminate method
         return;
       }
 
       // Configure history query params
       const params = new URLSearchParams();
+      // Set query limit size
       params.append("limit", limit);
+      // Set query offset index
       params.append("offset", offset);
       
       // Dispatch GET query to history API endpoint
-      const response = await fetch(`http://localhost:8000/contracts/history?${params}`, {
+      const response = await fetch(`${API_URL}/contracts/history?${params}`, {
+        // GET method request
         method: "GET",
+        // Add auth token authorization header
         headers: {
           "Authorization": `Bearer ${token}`
         }
@@ -92,8 +129,11 @@ export default function ContractLibrary() {
 
       // Clear token and redirect to login page if unauthorized (expired token)
       if (response.status === 401) {
+        // Evict token
         localStorage.removeItem("access_token");
+        // Redirect to login page
         navigate("/login");
+        // Terminate method
         return;
       }
 
@@ -102,8 +142,11 @@ export default function ContractLibrary() {
 
       // Block flow on server errors
       if (!response.ok) {
+        // Read detail message or generic fallback
         setError(data.detail || data.error || "Failed to fetch contracts");
+        // Turn off loader
         setLoading(false);
+        // Terminate method
         return;
       }
 
@@ -111,49 +154,43 @@ export default function ContractLibrary() {
       const mappedContracts = (data || []).map((item, idx) => {
         // Map confidence scores to status categories
         let status = "Active";
+        // Check if confidence is below 60
         if (item.confidence < 60) {
+          // Flag status as Negotiation
           status = "Negotiation";
+        // Check if confidence is below 80
         } else if (item.confidence < 80) {
+          // Flag status as Review
           status = "Review";
         }
 
+        // Return formatted object representation
         return {
+          // Use item ID or index key
           id: item.id || idx,
+          // Save filename
           name: item.filename || "Unknown",
+          // Save predicted contract class type
           type: item.predicted_class || "Unknown",
+          // Save computed status
           status: status,
+          // Save risk level assessment
           risk: item.confidence ? (item.confidence >= 80 ? "Low" : item.confidence >= 60 ? "Medium" : "High") : "Unknown",
+          // Save human readable date string
           date: new Date(item.analysis_date).toLocaleDateString(),
+          // Save format indicator
           format: "PDF",
+          // Save confidence score percentage
           confidence: item.confidence
         };
       });
 
-      // Calculate dynamic stats numbers based on confidence scores
-      const total = mappedContracts.length;
-      const signed = mappedContracts.filter(c => c.confidence >= 80).length;
-      const awaiting = mappedContracts.filter(c => c.confidence >= 60 && c.confidence < 80).length;
-      const highRisk = mappedContracts.filter(c => c.confidence < 60).length;
-
-      setSummaryStats({ total, signed, awaiting, highRisk });
-
-      // Apply tab filter matching
-      const filtered = mappedContracts.filter(c => {
-        if (activeTab === "All") return true;
-        return c.status === activeTab;
-      });
-
-      // Apply search keyword matching
-      const searched = filtered.filter(c => 
-        c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        c.type.toLowerCase().includes(searchTerm.toLowerCase())
-      );
-
-      // Save filtered contracts array list
-      setContracts(searched);
+      // Save raw fetched contracts array list to state
+      setRawContracts(mappedContracts);
     } catch (err) {
       // Catch exceptions and log failure
       setError("Failed to connect to server");
+      // Output error stack trace
       console.error(err);
     } finally {
       // Turn off loading status
@@ -169,7 +206,7 @@ export default function ContractLibrary() {
     const token = localStorage.getItem("access_token");
     try {
       // Dispatch DELETE request to contract API endpoint
-      const res = await fetch(`http://localhost:8000/contracts/${analysisId}`, {
+      const res = await fetch(`${API_URL}/contracts/${analysisId}`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` }
       });
